@@ -441,6 +441,38 @@ void target_cpu_copy_regs(CPUArchState *env, struct target_pt_regs *regs)
     env->eip = regs->eip;
 #endif
 
+#ifdef CONFIG_LIBTCG
+    /*
+     * Translation depends on the segment caches, not on the IDT and the GDT,
+     * which would need guest memory below 4 GiB for 32-bit guests. Load the
+     * descriptors written below directly, as helper_load_seg would.
+     */
+    {
+        uint32_t flat = 0x000f0000 | DESC_G_MASK | DESC_B_MASK | DESC_P_MASK
+                        | DESC_S_MASK | DESC_A_MASK | (3 << DESC_DPL_SHIFT);
+        uint32_t data = flat | (0x2 << DESC_TYPE_SHIFT);
+        uint32_t code = flat | (0xa << DESC_TYPE_SHIFT);
+#ifndef TARGET_ABI32
+        code |= DESC_L_MASK;
+#endif
+
+        cpu_x86_load_seg_cache(env, R_CS, __USER_CS, 0, 0xffffffff, code);
+        cpu_x86_load_seg_cache(env, R_SS, __USER_DS, 0, 0xffffffff, data);
+#ifdef TARGET_ABI32
+        cpu_x86_load_seg_cache(env, R_DS, __USER_DS, 0, 0xffffffff, data);
+        cpu_x86_load_seg_cache(env, R_ES, __USER_DS, 0, 0xffffffff, data);
+        cpu_x86_load_seg_cache(env, R_FS, 0, 0, 0xffffffff, data);
+        cpu_x86_load_seg_cache(env, R_GS, __USER_DS, 0, 0xffffffff, data);
+#else
+        cpu_x86_load_seg_cache(env, R_DS, 0, 0, 0, 0);
+        cpu_x86_load_seg_cache(env, R_ES, 0, 0, 0, 0);
+        cpu_x86_load_seg_cache(env, R_FS, 0, 0, 0, 0);
+        cpu_x86_load_seg_cache(env, R_GS, 0, 0, 0, 0);
+#endif
+    }
+    return;
+#endif
+
     /* linux interrupt setup */
 #ifndef TARGET_ABI32
     env->idt.limit = 511;
